@@ -141,9 +141,9 @@ const norm=a=>Math.sqrt(dot(a,a));
 const framed=(()=>{try{return window.self!==window.top}catch(e){return true}})();
 const BLOCKED='Sensors are blocked inside the Claude preview. Open this page from its own web address to drive with it. Everything else here works.';
 
-const S={src:'aurora',fmode:'loop',rmin:0.7,rmax:1.9,ts:0,te:100,mode:'normal',unit:'mph',vol:0.8,gears:false};
-try{Object.assign(S,JSON.parse(localStorage.getItem('drivesound')||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem('drivesound',JSON.stringify(S))}catch(e){}};
+const S={src:'aurora',fmode:'loop',rmin:1,rmax:1.6,ts:0,te:100,mode:'normal',unit:'mph',vol:0.8,gears:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('drivesound2')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('drivesound2',JSON.stringify(S))}catch(e){}};
 const MODES={comfort:{gain:.6,att:.55,rel:.9,aMax:2.6,aRef:3,ls:.7,shift:.5},normal:{gain:.85,att:.28,rel:.55,aMax:3.6,aRef:2.2,ls:.9,shift:.68},sport:{gain:1,att:.1,rel:.3,aMax:5.2,aRef:1.5,ls:1,shift:.92}};
 const M=()=>MODES[S.mode]||MODES.normal;
 const VTOP=44,GT=[9,16,24,32,41,55];
@@ -155,7 +155,7 @@ function ensureCtx(){
   const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();
   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
   master=ctx.createGain();master.gain.value=0;
-  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;
+  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-1.5;comp.knee.value=0;comp.ratio.value=20;comp.attack.value=.002;comp.release.value=.08;
   an=ctx.createAnalyser();an.fftSize=1024;
   master.connect(comp);comp.connect(ctx.destination);comp.connect(an);
   return ctx;
@@ -173,7 +173,7 @@ function aurora(){
   const bellG=gain(.02,out),b1=osc('sine',165,bellG),b2=osc('sine',275,bellG);
   const lfo=osc('sine',.4),lfoF=gain(200,pf.frequency),lfoV=gain(5);lfo.connect(lfoF);lfo.connect(lfoV);pads.forEach(o=>lfoV.connect(o.detune));
   const rf=filt('bandpass',200,7),rg=gain(0,out),ro=osc('triangle',110,rf);rf.connect(rg);
-  tgt(out.gain,1,.15);
+  tgt(out.gain,.55,.15);
   return{out,srcs:[...pads,sub,b1,b2,lfo,ro],update(p){
     const f=55*2**(p.drive*2.3);
     pads.forEach(o=>tgt(o.frequency,f));tgt(sub.frequency,f/2);tgt(b1.frequency,f*3.01);tgt(b2.frequency,f*5.03);
@@ -194,7 +194,7 @@ function flux(){
   const nz=ctx.createBufferSource();nz.buffer=nb;nz.loop=true;const hp=filt('highpass',2500,.7),ng=gain(0,out);nz.connect(hp);hp.connect(ng);nz.start();
   const sg=gain(.28,out),sub=osc('sine',20,sg);
   const rl=filt('lowpass',800,6),rg=gain(0,out),ro=osc('sawtooth',80,rl);rl.connect(rg);
-  tgt(out.gain,1,.15);
+  tgt(out.gain,.55,.15);
   return{out,srcs:[a,b,lfo,wh,nz,sub,ro],update(p){
     const f=40*2**(p.drive*2.6);
     tgt(a.frequency,f);tgt(b.frequency,f*1.498);tgt(sub.frequency,f/2);tgt(wh.frequency,f*8);
@@ -213,16 +213,16 @@ function makeLoop(b){
 }
 function decode(){return new Promise((res,rej)=>{ensureCtx();ctx.decodeAudioData(fileRaw.slice(0),b=>{fileBuf=b;loopBuf=makeLoop(b);res(b)},e=>rej(e||new Error('decode')))})}
 function fileVoice(){
-  const out=gain(0,master),lp=filt('lowpass',4000,.8),vg=gain(.7,out);lp.connect(vg);
+  const out=gain(0,master),lp=filt('lowpass',20000,.5),vg=gain(.9,out);lp.connect(vg);
   const srcs=[];let timer=null,pos=0,next=ctx.currentTime+.05;
   if(S.fmode==='loop'){const s=ctx.createBufferSource();s.buffer=loopBuf;s.loop=true;s.connect(lp);s.start();srcs.push(s)}
   else{
-    const GD=.1,HOP=.04,curve=new Float32Array(64).map((_,i)=>Math.sin(Math.PI*i/63)**2);
+    const GD=.16,HOP=.05,curve=new Float32Array(64).map((_,i)=>Math.sin(Math.PI*i/63)**2);
     timer=setInterval(()=>{
       if(next<ctx.currentTime)next=ctx.currentTime+.02;
       while(next<ctx.currentTime+.12){
         const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=fileBuf;g.gain.value=0;s.connect(g);g.connect(lp);
-        const off=clamp(pos+(Math.random()-.5)*.02,0,Math.max(0,fileBuf.duration-GD));
+        const off=clamp(pos+(Math.random()-.5)*.006,0,Math.max(0,fileBuf.duration-GD));
         g.gain.setValueCurveAtTime(curve,next,GD);s.start(next,off,GD);s.onended=()=>g.disconnect();
         next+=HOP;
       }
@@ -232,8 +232,7 @@ function fileVoice(){
   return{out,srcs,halt(){clearInterval(timer)},update(p){
     if(S.fmode==='loop')tgt(srcs[0].playbackRate,S.rmin*(S.rmax/S.rmin)**clamp(p.drive,0,1.05)*(1+.04*p.load-.03*p.regen));
     else{const D=fileBuf.duration,a=D*S.ts/100,b=D*S.te/100;pos=a+clamp(p.drive,0,1)*Math.max(0,b-a)}
-    tgt(lp.frequency,Math.min(18000,900+15000*Math.max(p.load,.35*p.drive)));
-    tgt(vg.gain,.6+.4*p.load-.2*p.regen);
+    tgt(vg.gain,(S.fmode==='sweep'?.75:.9)*(.85+.15*p.load-.1*p.regen));
   }};
 }
 function buildVoice(){if(S.src==='file'&&fileBuf)return fileVoice();return S.src==='flux'?flux():aurora()}
