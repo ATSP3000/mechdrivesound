@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Drive Sound</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm night-time instrument; terse labels, plain instructions
+   IDEA: the car's own instrument cluster
+   PICTURE: arc gauge (outer ring = pitch, inner = power from the left, regen from the right) with the live waveform beneath
+   COLOUR and TYPE: graphite night ground in both themes; pale blue-white pitch, coral power, blue regen; Saira + Saira Condensed numerals
+   LAYOUT: phone column: gauge, hold-to-drive buttons, then sound / sensors / settings cards; two columns above 900px */
+:root{color-scheme:dark;--bg:#0f1216;--panel:#171b21;--line:#2a313b;--ink:#eef1f4;--dim:#9aa4b1;--pitch:#d6e9ff;--pow:#ff6a4d;--regen:#5fb0ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Saira,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:1100px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) max(4vw,14px) 40px;display:grid;gap:22px}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start}.cluster{position:sticky;top:16px}}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font:800 32px/1.05 "Saira Condensed",Saira,sans-serif;margin:0;letter-spacing:.01em}
+h2{font:600 19px/1.2 Saira,sans-serif;margin:0 0 12px}
+.pill{font-size:14px;color:var(--dim);border:1px solid var(--line);border-radius:99px;padding:3px 12px;white-space:nowrap}
+.gauge{position:relative;max-width:440px;margin:4px auto 0}
+.gauge svg{display:block;width:100%;height:auto}
+.trk{fill:none;stroke:var(--line);stroke-width:12;stroke-linecap:round}
+.trk.thin{stroke-width:9}
+.arc{fill:none;stroke-linecap:round;transition:none}
+#a-pitch{stroke:var(--pitch);stroke-width:12}
+#a-pow{stroke:var(--pow);stroke-width:9}
+#a-reg{stroke:var(--regen);stroke-width:9}
+#ticks line{stroke:var(--dim);stroke-width:1.5;opacity:.55}
+.read{position:absolute;inset:22% 0 auto;text-align:center;pointer-events:none}
+.spd{font:800 clamp(64px,22vw,104px)/.95 "Saira Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.unit{color:var(--dim);font-size:15px}
+.state{margin-top:6px;font-weight:600;font-size:17px}
+.scope{display:block;width:100%;height:64px;margin-top:2px}
+.drive{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.btn{font:600 17px Saira,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:14px;min-height:52px;padding:10px 14px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+.btn:focus-visible,.seg button:focus-visible,input:focus-visible+span,select:focus-visible{outline:2px solid var(--regen);outline-offset:2px}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.hold{min-height:76px;font-size:18px}
+#gas.on{background:var(--pow);border-color:var(--pow);color:#1a0d09}
+#brake.on{background:var(--regen);border-color:var(--regen);color:#06121f}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.cards{display:grid;gap:14px}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.seg button{flex:1 1 0;font:500 16px Saira,sans-serif;color:var(--dim);background:transparent;border:1px solid var(--line);border-radius:11px;min-height:44px;padding:6px 10px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{color:var(--bg);background:var(--pitch);border-color:var(--pitch)}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;align-items:center;gap:10px;margin:8px 0}
+.row output{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--pitch);height:32px}
+.lbl{font-size:15px;color:var(--dim)}
+.msg{font-size:15px;color:var(--dim);margin:8px 0 0;overflow-wrap:anywhere}
+.file{display:inline-flex;align-items:center;justify-content:center}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+.tog{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--pitch)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns .btn{flex:1 1 auto}
+.note{font-size:15px;color:var(--dim)}
+.note p{margin:0 0 8px}
+.warn{border-color:#5a4630;background:#1f1a14}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+<section class="cluster">
+  <div class="top"><h1>Drive Sound</h1><span id="srcLbl" class="pill">Aurora</span></div>
+  <div class="gauge">
+    <svg viewBox="0 0 300 236" aria-hidden="true">
+      <g id="ticks"></g>
+      <path class="trk" d="M46.08 210 A120 120 0 1 1 253.92 210"/>
+      <path id="a-pitch" class="arc" pathLength="100" stroke-dasharray="0 100" d="M46.08 210 A120 120 0 1 1 253.92 210"/>
+      <path class="trk thin" d="M63.4 200 A100 100 0 1 1 236.6 200"/>
+      <path id="a-pow" class="arc" pathLength="100" stroke-dasharray="0 100" d="M63.4 200 A100 100 0 1 1 236.6 200"/>
+      <path id="a-reg" class="arc" pathLength="100" stroke-dasharray="0 100" d="M236.6 200 A100 100 0 1 0 63.4 200"/>
+    </svg>
+    <div class="read"><div id="spd" class="spd">0</div><div id="unitLbl" class="unit">mph</div><div id="state" class="state">Engine off</div></div>
+  </div>
+  <canvas id="scope" class="scope" aria-hidden="true"></canvas>
+  <div class="drive">
+    <button id="power" class="btn primary">Start</button>
+    <button id="demo" class="btn">Demo drive</button>
+    <button id="gas" class="btn hold">Hold to accelerate</button>
+    <button id="brake" class="btn hold">Hold to brake</button>
+  </div>
+</section>
+
+<section class="cards">
+  <div class="card">
+    <h2>Sound</h2>
+    <div class="seg" data-k="src"><button data-v="aurora">Aurora</button><button data-v="flux">Flux</button><button data-v="file">My file</button></div>
+    <p id="synthNote" class="msg">Aurora is a warm, wavy pad. Flux is a pulsing electric drone with motor whine. Both are original synth sounds built for this page.</p>
+    <div id="fileBox" hidden>
+      <label class="btn file">Choose sound file<input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff"></label>
+      <p id="fileMsg" class="msg">No file yet. WAV, MP3 or M4A from the Files app. It stays on this phone.</p>
+      <div class="seg" data-k="fmode" style="margin-top:12px"><button data-v="loop">Loop + pitch</button><button data-v="sweep">Sweep</button></div>
+      <p id="fmodeNote" class="msg" style="margin:0 0 6px"></p>
+      <div id="loopCtl">
+        <div class="row"><span class="lbl">Low pitch</span><input id="rmin" type="range" min="0.3" max="1" step="0.01"><output id="rminO"></output></div>
+        <div class="row"><span class="lbl">High pitch</span><input id="rmax" type="range" min="1" max="3.5" step="0.01"><output id="rmaxO"></output></div>
+      </div>
+      <div id="sweepCtl">
+        <div class="row"><span class="lbl">Idle starts at</span><input id="ts" type="range" min="0" max="60" step="1"><output id="tsO"></output></div>
+        <div class="row"><span class="lbl">Top ends at</span><input id="te" type="range" min="40" max="100" step="1"><output id="teO"></output></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="sensCard">
+    <h2>Drive with phone sensors</h2>
+    <div class="btns"><button id="sens" class="btn">Use GPS + motion</button><button id="relearn" class="btn">Relearn direction</button></div>
+    <p id="sensMsg" class="msg">Uses GPS for speed and the motion sensor for instant response. Mount the phone so it doesn't slide around.</p>
+  </div>
+
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="seg" data-k="mode"><button data-v="comfort">Comfort</button><button data-v="normal">Normal</button><button data-v="sport">Sport</button></div>
+    <div class="seg" data-k="unit"><button data-v="mph">mph</button><button data-v="kmh">km/h</button></div>
+    <div class="row"><span class="lbl">Volume</span><input id="vol" type="range" min="0" max="1" step="0.01"><output id="volO"></output></div>
+    <label class="tog"><input id="gears" type="checkbox"><span>Virtual gears (pitch climbs and drops with shifts)</span></label>
+  </div>
+
+  <div class="card note">
+    <p>Keep this page open with the phone unlocked while you drive; Safari pauses it in the background. Set everything up before you pull away.</p>
+    <p>Pair the phone to the car by Bluetooth and play through it like music. Bluetooth adds about 0.2 s of lag. If you hear nothing, turn up the media volume and check the ringer switch.</p>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const norm=a=>Math.sqrt(dot(a,a));
+const framed=(()=>{try{return window.self!==window.top}catch(e){return true}})();
+const BLOCKED='Sensors are blocked inside the Claude preview. Open this page from its own web address to drive with it. Everything else here works.';
+
+const S={src:'aurora',fmode:'loop',rmin:0.7,rmax:1.9,ts:0,te:100,mode:'normal',unit:'mph',vol:0.8,gears:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('drivesound')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('drivesound',JSON.stringify(S))}catch(e){}};
+const MODES={comfort:{gain:.6,att:.55,rel:.9,aMax:2.6,aRef:3,ls:.7,shift:.5},normal:{gain:.85,att:.28,rel:.55,aMax:3.6,aRef:2.2,ls:.9,shift:.68},sport:{gain:1,att:.1,rel:.3,aMax:5.2,aRef:1.5,ls:1,shift:.92}};
+const M=()=>MODES[S.mode]||MODES.normal;
+const VTOP=44,GT=[9,16,24,32,41,55];
+
+/* ---------- audio ---------- */
+let ctx=null,master=null,an=null,voice=null,on=false;
+function ensureCtx(){
+  if(ctx)return ctx;
+  const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  master=ctx.createGain();master.gain.value=0;
+  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;
+  an=ctx.createAnalyser();an.fftSize=1024;
+  master.connect(comp);comp.connect(ctx.destination);comp.connect(an);
+  return ctx;
+}
+const tgt=(p,v,tc=.05)=>p.setTargetAtTime(v,ctx.currentTime,tc);
+function osc(type,f,dest){const o=ctx.createOscillator();o.type=type;o.frequency.value=f;if(dest)o.connect(dest);o.start();return o}
+function gain(v,dest){const n=ctx.createGain();n.gain.value=v;if(dest)n.connect(dest);return n}
+function filt(type,f,q,dest){const n=ctx.createBiquadFilter();n.type=type;n.frequency.value=f;n.Q.value=q;if(dest)n.connect(dest);return n}
+
+function aurora(){
+  const out=gain(0,master);
+  const pf=filt('lowpass',600,4),pg=gain(.12,out);pf.connect(pg);
+  const pads=[-9,0,8].map(d=>{const o=osc('sawtooth',55,pf);o.detune.value=d;return o});
+  const subG=gain(.3,out),sub=osc('sine',27.5,subG);
+  const bellG=gain(.02,out),b1=osc('sine',165,bellG),b2=osc('sine',275,bellG);
+  const lfo=osc('sine',.4),lfoF=gain(200,pf.frequency),lfoV=gain(5);lfo.connect(lfoF);lfo.connect(lfoV);pads.forEach(o=>lfoV.connect(o.detune));
+  const rf=filt('bandpass',200,7),rg=gain(0,out),ro=osc('triangle',110,rf);rf.connect(rg);
+  tgt(out.gain,1,.15);
+  return{out,srcs:[...pads,sub,b1,b2,lfo,ro],update(p){
+    const f=55*2**(p.drive*2.3);
+    pads.forEach(o=>tgt(o.frequency,f));tgt(sub.frequency,f/2);tgt(b1.frequency,f*3.01);tgt(b2.frequency,f*5.03);
+    tgt(ro.frequency,f*1.5*(1-.2*p.regen));tgt(rf.frequency,f*3);
+    tgt(pf.frequency,200+f*(1.5+9*p.load+3*p.drive));
+    tgt(pg.gain,.08+.16*p.load+.04*p.drive);tgt(subG.gain,.22+.14*p.load);
+    tgt(bellG.gain,.012+.05*p.load);tgt(rg.gain,.18*p.regen);
+    tgt(lfo.frequency,.25+1.8*p.drive);tgt(lfoF.gain,120+500*p.load);
+  }};
+}
+function flux(){
+  const out=gain(0,master);
+  const bp=filt('bandpass',300,2.5),pg=gain(.15,out);bp.connect(pg);
+  const a=osc('square',40,bp),b=osc('square',60,bp);b.detune.value=6;
+  const lfo=osc('sine',4),ld=gain(.05,pg.gain);lfo.connect(ld);
+  const wg=gain(0,out),wh=osc('sine',320,wg);
+  const nb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+  const nz=ctx.createBufferSource();nz.buffer=nb;nz.loop=true;const hp=filt('highpass',2500,.7),ng=gain(0,out);nz.connect(hp);hp.connect(ng);nz.start();
+  const sg=gain(.28,out),sub=osc('sine',20,sg);
+  const rl=filt('lowpass',800,6),rg=gain(0,out),ro=osc('sawtooth',80,rl);rl.connect(rg);
+  tgt(out.gain,1,.15);
+  return{out,srcs:[a,b,lfo,wh,nz,sub,ro],update(p){
+    const f=40*2**(p.drive*2.6);
+    tgt(a.frequency,f);tgt(b.frequency,f*1.498);tgt(sub.frequency,f/2);tgt(wh.frequency,f*8);
+    tgt(bp.frequency,f*(2+6*p.load));tgt(pg.gain,.1+.14*p.load);
+    tgt(lfo.frequency,3+14*p.drive);tgt(ld.gain,.04+.07*p.load);
+    tgt(wg.gain,.01+.03*p.drive+.05*p.load);tgt(ng.gain,.035*p.load+.01*p.drive);
+    tgt(ro.frequency,f*2*(1-.25*p.regen));tgt(rl.frequency,f*4);tgt(rg.gain,.12*p.regen);
+  }};
+}
+
+let fileRaw=null,fileName='',fileBuf=null,loopBuf=null;
+function makeLoop(b){
+  const sr=b.sampleRate,N=b.length,L=Math.min(Math.floor(sr*.12),Math.floor(N/4)),Mx=N-L,o=ctx.createBuffer(b.numberOfChannels,Mx,sr);
+  for(let c=0;c<b.numberOfChannels;c++){const i=b.getChannelData(c),d=o.getChannelData(c);d.set(i.subarray(0,Mx));for(let k=0;k<L;k++){const t=k/L;d[k]=i[k]*Math.sqrt(t)+i[Mx+k]*Math.sqrt(1-t)}}
+  return o;
+}
+function decode(){return new Promise((res,rej)=>{ensureCtx();ctx.decodeAudioData(fileRaw.slice(0),b=>{fileBuf=b;loopBuf=makeLoop(b);res(b)},e=>rej(e||new Error('decode')))})}
+function fileVoice(){
+  const out=gain(0,master),lp=filt('lowpass',4000,.8),vg=gain(.7,out);lp.connect(vg);
+  const srcs=[];let timer=null,pos=0,next=ctx.currentTime+.05;
+  if(S.fmode==='loop'){const s=ctx.createBufferSource();s.buffer=loopBuf;s.loop=true;s.connect(lp);s.start();srcs.push(s)}
+  else{
+    const GD=.1,HOP=.04,curve=new Float32Array(64).map((_,i)=>Math.sin(Math.PI*i/63)**2);
+    timer=setInterval(()=>{
+      if(next<ctx.currentTime)next=ctx.currentTime+.02;
+      while(next<ctx.currentTime+.12){
+        const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=fileBuf;g.gain.value=0;s.connect(g);g.connect(lp);
+        const off=clamp(pos+(Math.random()-.5)*.02,0,Math.max(0,fileBuf.duration-GD));
+        g.gain.setValueCurveAtTime(curve,next,GD);s.start(next,off,GD);s.onended=()=>g.disconnect();
+        next+=HOP;
+      }
+    },25);
+  }
+  tgt(out.gain,1,.15);
+  return{out,srcs,halt(){clearInterval(timer)},update(p){
+    if(S.fmode==='loop')tgt(srcs[0].playbackRate,S.rmin*(S.rmax/S.rmin)**clamp(p.drive,0,1.05)*(1+.04*p.load-.03*p.regen));
+    else{const D=fileBuf.duration,a=D*S.ts/100,b=D*S.te/100;pos=a+clamp(p.drive,0,1)*Math.max(0,b-a)}
+    tgt(lp.frequency,Math.min(18000,900+15000*Math.max(p.load,.35*p.drive)));
+    tgt(vg.gain,.6+.4*p.load-.2*p.regen);
+  }};
+}
+function buildVoice(){if(S.src==='file'&&fileBuf)return fileVoice();return S.src==='flux'?flux():aurora()}
+function stopVoice(v){tgt(v.out.gain,0,.06);if(v.halt)v.halt();setTimeout(()=>{v.srcs.forEach(s=>{try{s.stop()}catch(e){}});try{v.out.disconnect()}catch(e){}},500)}
+function rebuild(){if(on){if(voice)stopVoice(voice);voice=buildVoice()}ui()}
+async function start(){
+  ensureCtx();try{await ctx.resume()}catch(e){}
+  if(S.src==='file'&&fileRaw&&!fileBuf){try{await decode()}catch(e){fileMsg('That file could not be read. Try WAV, MP3 or M4A.')}}
+  if(on)return;
+  voice=buildVoice();on=true;tgt(master.gain,S.vol*M().gain,.2);wake();ui();
+}
+function stop(){on=false;st.demoT=-1;if(master)tgt(master.gain,0,.12);if(voice){stopVoice(voice);voice=null}ui()}
+
+/* ---------- driving model ---------- */
+const st={v:0,load:0,regen:0,drive:0,gas:0,brk:0,hold:false,demoT:-1,gear:0};
+const DEMO=[[0,0,0],[1.2,1,0],[6.5,.3,0],[10,0,0],[12.5,0,.55],[14.5,.95,0],[18.5,.25,0],[21,0,0],[22,0,.65],[27,0,0]];
+function gearDrive(v,load){
+  const up=Math.min(.96,M().shift+.3*load*(1-M().shift));
+  while(st.gear<GT.length-1&&v/GT[st.gear]>up)st.gear++;
+  while(st.gear>0&&v/GT[st.gear-1]<up*.72)st.gear--;
+  return .1+.9*clamp(v/GT[st.gear],0,1.02);
+}
+
+/* ---------- sensors ---------- */
+const sens={on:false,v:0,aL:0,g:[0,0,9.8],F:[0,0,0],conf:0,sum:[0,0,0],sumT:0,lastFix:null,lastSpd:null,acc:null,lastMot:0,gpsT:0,watch:null};
+const sensMsg=t=>{$('sensMsg').textContent=t};
+function onMotion(e){
+  const t=performance.now()/1000,dt=sens.lastMot?Math.min(.1,t-sens.lastMot):0;sens.lastMot=t;
+  const G=e.accelerationIncludingGravity;if(!G||G.x==null)return;
+  const ag=[G.x,G.y,G.z],k=1-Math.exp(-dt/4);
+  sens.g=sens.g.map((v,i)=>v+(ag[i]-v)*k);
+  const a=(e.acceleration&&e.acceleration.x!=null)?[e.acceleration.x,e.acceleration.y,e.acceleration.z]:ag.map((v,i)=>v-sens.g[i]);
+  const gn=norm(sens.g)||1,gu=sens.g.map(v=>v/gn),d=dot(a,gu),h=a.map((v,i)=>v-d*gu[i]);
+  sens.sum=sens.sum.map((v,i)=>v+h[i]*dt);sens.sumT+=dt;
+  if(sens.conf>=3){
+    const al=dot(h,sens.F)/(norm(sens.F)||1);
+    sens.aL+=(al-sens.aL)*.15;sens.v=Math.max(0,sens.v+al*dt);
+    if(performance.now()-sens.gpsT>2500&&sens.lastSpd!=null)sens.v+=(sens.lastSpd-sens.v)*.02;
+  }
+}
+function hav(a,b){const R=6371000,r=Math.PI/180,dl=(b.latitude-a.latitude)*r,dn=(b.longitude-a.longitude)*r;const x=Math.sin(dl/2)**2+Math.cos(a.latitude*r)*Math.cos(b.latitude*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function onFix(p){
+  const c=p.coords,t=p.timestamp/1000;
+  let spd=(c.speed!=null&&c.speed>=0)?c.speed:null;
+  if(spd==null&&sens.lastFix){const dt=t-sens.lastFix.t;if(dt>0)spd=hav(sens.lastFix.c,c)/dt}
+  if(spd==null||(c.accuracy>40&&spd<1))spd=spd||0;
+  if(sens.lastFix&&sens.lastSpd!=null){
+    const dt=t-sens.lastFix.t;
+    if(dt>0&&dt<3){
+      const aG=(spd-sens.lastSpd)/dt;
+      if(sens.sumT>.3){const mh=sens.sum.map(v=>v/sens.sumT);if(Math.abs(aG)>.5&&norm(mh)>.25){sens.F=sens.F.map((v,i)=>v*.9+aG*mh[i]);sens.conf++}}
+      if(sens.conf<3)sens.aL+=(aG-sens.aL)*.6;
+    }
+  }
+  sens.sum=[0,0,0];sens.sumT=0;
+  if(spd<.3)sens.v*=.3;else sens.v=sens.conf>=3?sens.v+(spd-sens.v)*.4:spd;
+  sens.lastFix={c:{latitude:c.latitude,longitude:c.longitude},t};sens.lastSpd=spd;sens.gpsT=performance.now();sens.acc=c.accuracy;
+  sensMsg(`GPS ±${Math.round(c.accuracy)} m · `+(sens.conf>=3?'Direction learned: instant response is on.':'Learning which way is forward. Drive normally; it locks in after a few speed changes.'));
+}
+function onFixErr(e){
+  if(e.code===1){sensMsg(framed?BLOCKED:'Location was refused. Turn it on in Settings › Privacy › Location Services › Safari Websites › While Using.');stopSensors(false)}
+  else sensMsg('Waiting for a GPS fix…');
+}
+async function startSensors(){
+  sensMsg('Asking for permission…');
+  try{
+    if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function'){
+      const r=await DeviceMotionEvent.requestPermission();if(r!=='granted')throw new Error('denied');
+    }
+  }catch(e){sensMsg(framed?BLOCKED:'Motion access was refused. Tap aA in the address bar › Website Settings › allow Motion & Orientation.');return}
+  if(!navigator.geolocation){sensMsg('This browser has no location access.');return}
+  window.addEventListener('devicemotion',onMotion);
+  sens.watch=navigator.geolocation.watchPosition(onFix,onFixErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+  sens.on=true;sens.v=0;sensMsg('Waiting for a GPS fix…');wake();ui();
+  if(!on)start();
+}
+function stopSensors(msg=true){
+  window.removeEventListener('devicemotion',onMotion);
+  if(sens.watch!=null&&navigator.geolocation)navigator.geolocation.clearWatch(sens.watch);
+  sens.watch=null;sens.on=false;if(msg)sensMsg('Sensors off. Hold-to-drive and the demo control the sound.');ui();
+}
+
+/* ---------- wake lock ---------- */
+let wl=null;
+async function wake(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(on||sens.on)wake();if(ctx&&on)ctx.resume().catch(()=>{})}});
+
+/* ---------- file storage ---------- */
+const fileMsg=t=>{$('fileMsg').textContent=t};
+function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('drivesound',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+async function idbPut(){try{const db=await idb();db.transaction('f','readwrite').objectStore('f').put({name:fileName,data:fileRaw},'sound')}catch(e){}}
+async function idbGet(){try{const db=await idb();const r=await new Promise((res,rej)=>{const q=db.transaction('f').objectStore('f').get('sound');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});if(r&&r.data){fileRaw=r.data;fileName=r.name;fileMsg(r.name+' · saved on this phone')}}catch(e){}}
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];if(!f)return;
+  fileMsg('Loading '+f.name+'…');
+  try{fileRaw=await f.arrayBuffer();fileName=f.name;fileBuf=null;await decode();fileMsg(`${f.name} · ${fileBuf.duration.toFixed(1)} s`);idbPut();S.src='file';save();rebuild()}
+  catch(err){fileMsg('Could not read that file. Try WAV, MP3 or M4A.');fileRaw=null;fileBuf=null}
+  e.target.value='';
+});
+
+/* ---------- UI ---------- */
+const sliders={rmin:v=>'×'+(+v).toFixed(2),rmax:v=>'×'+(+v).toFixed(2),ts:v=>v+'%',te:v=>v+'%',vol:v=>Math.round(v*100)+'%'};
+for(const k in sliders){const el=$(k);el.value=S[k];el.addEventListener('input',()=>{S[k]=+el.value;if(k==='rmin'||k==='rmax'){if(S.rmax<=S.rmin)S.rmax=S.rmin+.01}if(k==='vol'&&on&&master)tgt(master.gain,S.vol*M().gain,.05);save();ui()})}
+$('gears').checked=S.gears;$('gears').addEventListener('change',e=>{S.gears=e.target.checked;st.gear=0;save();ui()});
+document.querySelectorAll('.seg').forEach(seg=>seg.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const k=seg.dataset.k;S[k]=b.dataset.v;save();
+  if(k==='src'||k==='fmode'){if(S.src==='file'&&fileRaw&&!fileBuf&&on){decode().then(rebuild).catch(()=>fileMsg('Could not read that file.'))}else rebuild()}
+  if(k==='mode'&&on&&master)tgt(master.gain,S.vol*M().gain,.1);
+  ui();
+}));
+function ui(){
+  document.querySelectorAll('.seg').forEach(seg=>seg.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',S[seg.dataset.k]===b.dataset.v)));
+  const isFile=S.src==='file';
+  $('fileBox').hidden=!isFile;$('synthNote').hidden=isFile;
+  $('loopCtl').hidden=S.fmode!=='loop';$('sweepCtl').hidden=S.fmode!=='sweep';
+  $('fmodeNote').textContent=S.fmode==='loop'?'Best for a steady hum or whine: the file loops and its pitch follows your speed.':'Best for a recording that rises from idle to full power: speed picks the matching moment in the file.';
+  for(const k in sliders)$(k+'O').textContent=sliders[k](S[k]);
+  $('srcLbl').textContent=isFile?(fileName?'My file':'My file · none loaded'):(S.src==='flux'?'Flux':'Aurora');
+  $('power').textContent=on?'Stop':'Start';
+  $('unitLbl').textContent=S.unit==='mph'?'mph':'km/h';
+  $('sens').textContent=sens.on?'Stop sensors':'Use GPS + motion';
+  $('sensCard').classList.toggle('warn',framed&&!sens.on);
+}
+$('power').addEventListener('click',()=>on?stop():start());
+$('demo').addEventListener('click',()=>{if(st.demoT>=0){st.demoT=-1;$('demo').textContent='Demo drive';return}if(!on)start();st.v=0;st.demoT=0;$('demo').textContent='Stop demo'});
+$('sens').addEventListener('click',()=>sens.on?stopSensors():startSensors());
+$('relearn').addEventListener('click',()=>{sens.F=[0,0,0];sens.conf=0;sensMsg('Relearning direction. Drive normally; it locks in after a few speed changes.')});
+function hold(id,key){
+  const b=$(id);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();st[key]=1;st.hold=true;if(st.demoT>=0){st.demoT=-1;$('demo').textContent='Demo drive'}if(!on)start();b.classList.add('on');try{b.setPointerCapture(e.pointerId)}catch(_){}});
+  const up=()=>{st[key]=0;st.hold=!!(st.gas||st.brk);b.classList.remove('on')};
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t=>b.addEventListener(t,up));
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+}
+hold('gas','gas');hold('brake','brk');
+if(framed)sensMsg(BLOCKED);
+
+const tk=$('ticks');let th='';
+for(let i=0;i<=20;i++){const a=(150+i*12)*Math.PI/180,c=Math.cos(a),s=Math.sin(a),r1=i%5?134:131;th+=`<line x1="${150+r1*c}" y1="${150+r1*s}" x2="${150+141*c}" y2="${150+141*s}"/>`}
+tk.innerHTML=th;
+
+const sc=$('scope'),cx=sc.getContext('2d');let wave=null;
+const scopeRO=new ResizeObserver(()=>{const r=sc.getBoundingClientRect(),d=window.devicePixelRatio||1;sc.width=Math.round(r.width*d);sc.height=Math.round(r.height*d)});scopeRO.observe(sc);
+function drawScope(){
+  const W=sc.width,H=sc.height;cx.clearRect(0,0,W,H);cx.lineWidth=2*(window.devicePixelRatio||1);
+  cx.strokeStyle=st.regen>.25?'#5fb0ff':st.load>.45?'#ff6a4d':'#d6e9ff';cx.globalAlpha=on?.9:.25;cx.beginPath();
+  if(an&&on){wave=wave||new Uint8Array(an.fftSize);an.getByteTimeDomainData(wave);for(let i=0;i<wave.length;i++){const x=i/(wave.length-1)*W,y=H/2+(wave[i]-128)/128*H*.48;i?cx.lineTo(x,y):cx.moveTo(x,y)}}
+  else{cx.moveTo(0,H/2);cx.lineTo(W,H/2)}
+  cx.stroke();
+}
+
+let last=performance.now(),lastUpd=0,lastSpd=-1;
+const aP=$('a-pitch'),aW=$('a-pow'),aR=$('a-reg'),spdEl=$('spd'),stateEl=$('state');
+function frame(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  const m=M(),testing=st.hold||st.demoT>=0||!sens.on;
+  let thr=st.gas,brk=st.brk,aL;
+  if(st.demoT>=0){st.demoT+=dt;const k=DEMO.filter(r=>r[0]<=st.demoT).pop();thr=k[1];brk=k[2];if(st.demoT>28){st.demoT=-1;$('demo').textContent='Demo drive'}}
+  if(testing){
+    const a=thr>0?thr*m.aMax*clamp(1-st.v/60,0,1):-(.5+.012*st.v)-7*brk;
+    st.v=Math.max(0,st.v+a*dt);aL=st.v>0?a:0;
+  }else{st.v=sens.v;aL=sens.aL}
+  const cruise=st.v>.5?.12+.1*Math.sqrt(clamp(st.v/VTOP,0,1)):0;
+  const lt=testing?(thr>0?clamp(thr*.85+cruise,0,1):0):clamp(aL/m.aRef+cruise,0,1);
+  const rt=st.v>.3&&aL<-.3?clamp(-aL/3,0,1):0;
+  const sm=(x,t,tau)=>x+(t-x)*(1-Math.exp(-dt/tau));
+  st.load=sm(st.load,lt*m.ls,lt*m.ls>st.load?m.att:m.rel);
+  st.regen=sm(st.regen,rt,.25);
+  const target=S.gears?gearDrive(st.v,st.load)+.04*st.load:.06+.94*clamp(st.v/VTOP,0,1)**.8+.03*st.load;
+  st.drive=sm(st.drive,clamp(target,0,1.05),S.gears?.06:.2);
+  if(on&&voice&&now-lastUpd>33){lastUpd=now;voice.update(st)}
+  const sp=Math.round(st.v*(S.unit==='mph'?2.23694:3.6));if(sp!==lastSpd){spdEl.textContent=sp;lastSpd=sp}
+  [[aP,on?clamp(st.drive,0,1):0],[aW,st.load],[aR,st.regen]].forEach(([el,v])=>{el.setAttribute('stroke-dasharray',`${v*100} 100`);el.style.opacity=v>.01?1:0});
+  stateEl.textContent=!on?'Engine off':(S.gears?`Gear ${st.gear+1} · `:'')+(st.regen>.25?'Regen':st.load>.45?'Power':st.v<.5?'Ready':'Cruise');
+  drawScope();
+  requestAnimationFrame(frame);
+}
+ui();idbGet();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
